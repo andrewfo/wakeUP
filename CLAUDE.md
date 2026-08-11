@@ -17,13 +17,20 @@ PYTHONPATH=src python scripts/run_ablation.py  [--sweeps] [--lstm] [--hybrid]
 PYTHONPATH=src python scripts/run_latency.py   [--transformer] [--max-fpr 0.05]
 ```
 
-`--real-csv PATH` swaps the synthetic fleet for a real MarineCadastre CSV
-(`load_marinecadastre_csv`) and **forces the real-AIS settings** —
-`crop_to_region=True` and, unless the config already set one, `max_gap_s=600`.
-The file is a *whole-zone/day* download, so crop to `region_bbox` first
-(chunk-wise if it is large — the national daily is ~780 MB) to avoid loading it
-all into memory; point `--real-csv` at the cropped file. Real data is only the
-unsupervised baselines so far; the learned/supervised arm on it is unrun.
+`--real-csv PATH` (on `run_milestone.py`, `run_ablation.py`, **and**
+`run_latency.py`) swaps the synthetic fleet for a real MarineCadastre CSV and
+**forces the real-AIS settings** — `crop_to_region=True` and, unless the config
+already set one, `max_gap_s=600`. All three route through
+`data.pipeline.load_raw_fleet(cfg.data, real_csv)`, which dispatches synthetic
+vs `load_marinecadastre_csv` and applies those settings via
+`apply_real_ais_settings`; don't re-inline the config-forcing in a runner. The
+file is a *whole-zone/day* download, so crop to `region_bbox` first (chunk-wise
+if it is large — the national daily is ~780 MB) to avoid loading it all into
+memory; point `--real-csv` at the cropped file. On real data the unsupervised
+baselines **and** the default-severity representation × supervision ablation are
+run (supervision recovers the subtle attacks real jitter buries; see
+PLANNING.md real-data blocks); the subtle-severity sweeps and latency on real
+data are still unrun.
 
 `make test` / `make milestone` / `make robustness` / `make lstm` /
 `make transformer` / `make ablation` wrap the same commands (and assume an

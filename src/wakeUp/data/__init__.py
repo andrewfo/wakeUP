@@ -7,6 +7,9 @@ from wakeUp.data.pipeline import (
     resample_track,
     segment_windows,
     build_dataset,
+    apply_real_ais_settings,
+    load_marinecadastre_csv,
+    load_raw_fleet,
 )
 
 __all__ = [
@@ -18,4 +21,7 @@ __all__ = [
     "resample_track",
     "segment_windows",
     "build_dataset",
+    "apply_real_ais_settings",
+    "load_marinecadastre_csv",
+    "load_raw_fleet",
 ]

@@ -23,7 +23,7 @@ import argparse
 from pathlib import Path
 
 from wakeUp.config import REPO_ROOT, load_config, set_global_seed
-from wakeUp.data import build_dataset, generate_fleet
+from wakeUp.data import build_dataset, load_raw_fleet
 from wakeUp.eval import (
     ablation_cells,
     plot_robustness_curves,
@@ -58,6 +58,12 @@ def main() -> None:
         action="store_true",
         help="add the hybrid cell (linear head on hand features + pooled embedding)",
     )
+    ap.add_argument(
+        "--real-csv",
+        default=None,
+        help="ingest a real MarineCadastre CSV instead of the synthetic fleet; "
+        "forces the real-AIS pipeline settings (crop_to_region, max_gap_s)",
+    )
     ap.add_argument("--outdir", default=None)
     args = ap.parse_args()
 
@@ -70,8 +76,13 @@ def main() -> None:
     fig_dir.mkdir(parents=True, exist_ok=True)
     proc_dir.mkdir(parents=True, exist_ok=True)
 
-    print("[1/3] generating synthetic fleet -> windows ...")
-    raw = generate_fleet(cfg.data)
+    if args.real_csv:
+        print(f"[1/3] loading real AIS CSV {args.real_csv} -> windows ...")
+    else:
+        print("[1/3] generating synthetic fleet -> windows ...")
+    # load_raw_fleet forces the real-AIS settings (crop + gap split) on cfg.data
+    # when --real-csv is given, so build_dataset windows the study area only.
+    raw = load_raw_fleet(cfg.data, args.real_csv)
     windows = build_dataset(raw, cfg.data)
     print(
         f"      windows={windows['window_id'].nunique():,}  "

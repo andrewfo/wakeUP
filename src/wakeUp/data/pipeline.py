@@ -43,6 +43,45 @@ def load_marinecadastre_csv(path: str | Path) -> pd.DataFrame:
     return df
 
 
+# Real AIS goes quiet for real reasons (out of receiver range, transponder off);
+# ~10 min is the gap beyond which resampling would fabricate motion, not smooth
+# over jitter. Used when a real CSV is ingested without an explicit max_gap_s.
+REAL_AIS_MAX_GAP_S = 600.0
+
+
+def apply_real_ais_settings(cfg: DataConfig) -> DataConfig:
+    """Force the pipeline settings a real MarineCadastre download needs.
+
+    A whole-zone/day CSV is not the study area and carries true receiver
+    dropouts, so cropping and gap splitting belong on together (see CLAUDE.md).
+    Turn both on *in place* — ``crop_to_region``, and ``max_gap_s`` at
+    :data:`REAL_AIS_MAX_GAP_S` unless the config already set one explicitly, so a
+    deliberate override survives. Mutates and returns ``cfg`` so callers can
+    chain.
+    """
+    cfg.crop_to_region = True
+    if cfg.max_gap_s is None:
+        cfg.max_gap_s = REAL_AIS_MAX_GAP_S
+    return cfg
+
+
+def load_raw_fleet(cfg: DataConfig, real_csv: str | Path | None = None) -> pd.DataFrame:
+    """Raw long-format fleet frame: synthetic by default, a real CSV if given.
+
+    With ``real_csv`` set, loads the MarineCadastre file and forces the real-AIS
+    settings onto ``cfg`` via :func:`apply_real_ais_settings` (crop + gap split),
+    so the downstream ``build_dataset(raw, cfg)`` honours them. Without it,
+    generates the physics-based synthetic fleet. Both return the same schema, so
+    every runner can offer ``--real-csv`` through this one call.
+    """
+    if real_csv is None:
+        from wakeUp.data.synthetic_ais import generate_fleet
+
+        return generate_fleet(cfg)
+    apply_real_ais_settings(cfg)
+    return load_marinecadastre_csv(real_csv)
+
+
 # --------------------------------------------------------------------------- #
 # Region cropping
 # --------------------------------------------------------------------------- #

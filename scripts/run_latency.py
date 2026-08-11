@@ -21,7 +21,7 @@ import argparse
 
 from wakeUp.attacks import build_attacked_dataset
 from wakeUp.config import REPO_ROOT, load_config, set_global_seed
-from wakeUp.data import build_dataset, generate_fleet
+from wakeUp.data import build_dataset, load_raw_fleet
 from wakeUp.eval import run_detection_latency, summarize_latency
 from wakeUp.models import (
     IsolationForestDetector,
@@ -50,6 +50,12 @@ def main() -> None:
         default=8,
         help="shortest prefix scored (Δ-based features need a few points)",
     )
+    ap.add_argument(
+        "--real-csv",
+        default=None,
+        help="ingest a real MarineCadastre CSV instead of the synthetic fleet; "
+        "forces the real-AIS pipeline settings (crop_to_region, max_gap_s)",
+    )
     args = ap.parse_args()
 
     cfg = load_config(args.config)
@@ -57,8 +63,13 @@ def main() -> None:
     proc_dir = REPO_ROOT / cfg.paths["processed"]
     proc_dir.mkdir(parents=True, exist_ok=True)
 
-    print("[1/3] generating synthetic fleet -> windows ...")
-    raw = generate_fleet(cfg.data)
+    if args.real_csv:
+        print(f"[1/3] loading real AIS CSV {args.real_csv} -> windows ...")
+    else:
+        print("[1/3] generating synthetic fleet -> windows ...")
+    # load_raw_fleet forces the real-AIS settings (crop + gap split) on cfg.data
+    # when --real-csv is given, so build_dataset windows the study area only.
+    raw = load_raw_fleet(cfg.data, args.real_csv)
     windows = build_dataset(raw, cfg.data)
     attacked = build_attacked_dataset(windows, cfg.attack)
     print(

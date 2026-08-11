@@ -89,9 +89,11 @@ PyTorch Geometric (temporal GNN).
       (per-vessel retention 7.4% / 41.9% / 98.6% min / median / max). Every
       recorded number below is `crop_to_region=False`, verified by re-running
       the milestone unchanged.
-- [x] Ingest one real region (MarineCadastre) end-to-end 🔨 — the
-      **baselines** are re-run on real AIS; the learned sweeps / ablation /
-      latency on real data are still pending. Source: `AIS_2022_01_01.csv`
+- [x] Ingest one real region (MarineCadastre) end-to-end 🔨 — the baselines
+      **and** the held-out representation × supervision ablation are now run on
+      real AIS (all three runners share a `--real-csv` path via
+      `data.pipeline.load_raw_fleet`); the *subtlety sweeps* and *latency* on
+      real data are still pending. Source: `AIS_2022_01_01.csv`
       (MarineCadastre national daily, 7.24 M fixes), cropped to the default
       `region_bbox` (mid-Atlantic, [36, -75.5, 37.5, -73.5]) → 17,297 fixes /
       59 vessels, then run with the real-AIS settings (`crop_to_region=True`,
@@ -450,6 +452,39 @@ day / one bbox / 59 vessels is a first pass, not a tuned real benchmark.
 Reproduce: crop the raw file to the bbox, then
 `run_milestone.py --real-csv data/interim/AIS_2022_01_01_bbox.csv`.
 
+**Real-data supervised ablation (MarineCadastre `AIS_2022_01_01`, mid-Atlantic
+bbox, seed 1234) — supervision's recovery survives real noise.** The three
+learned-arm runners now share one `--real-csv` path (`load_raw_fleet`, which
+forces `crop_to_region` + `max_gap_s`), so the representation × supervision grid
+runs on real data with no bespoke plumbing. Held-out PR-AUC at the **default
+(gross)** severities (1,244 windows / 53 windowed vessels):
+
+| attack | IForest (feat/uns) | Logistic (feat/sup) | ReconTf (seq/uns) | Transformer (seq/sup) |
+|---|---|---|---|---|
+| position_jump | 0.65 | 0.99 | 0.09 | 1.00 |
+| kinematic_impossible | 1.00 | 1.00 | 0.73 | 1.00 |
+| replay | 0.34 | 0.97 | 0.06 | 1.00 |
+| identity_swap | 0.30 | 0.70 | 0.25 | 0.70 |
+| gradual_drift | 0.07 | 0.15 | 0.04 | 0.73 |
+| **overall** | 0.68 | 0.89 | 0.34 | 0.96 |
+
+The synthetic headline holds on real data: **supervision buys back the subtle
+families that unsupervised IsolationForest lost to sensor noise** — replay
+0.34 → 0.97, position_jump 0.65 → 0.99, and the supervised cells lift overall
+from 0.68 to 0.89 (features) / 0.96 (learned). Two departures from the
+synthetic grid worth flagging. (a) On `gradual_drift` the *learned
+representation* now adds a large edge **on top of** supervision (Transformer
+0.73 vs Logistic 0.15) — on the clean synthetic fleet the window aggregates
+carried drift and the two supervised cells tied, but under real jitter those
+aggregates are swamped and per-point structure is what survives, so the
+sequence encoder earns its keep here in a way it did not on synthetic. (b)
+Unsupervised `ReconTransformer` stays the worst cell everywhere (overall 0.34),
+reproducing the reconstruction blind spot. Caveats unchanged: one day / one
+bbox, and the *subtle-severity* sweeps + latency on real data are the remaining
+slice — this table is only the default-severity grid. Reproduce:
+`run_ablation.py --real-csv data/interim/AIS_2022_01_01_bbox.csv`
+(add `--sweeps --hybrid` for the full decomposition).
+
 ## Next actions
 
 1. ~~**Ablation: features-only vs learned**, including an *unsupervised*
@@ -475,14 +510,19 @@ Reproduce: crop the raw file to the bbox, then
    figure/table checklist. What remains to *finish* the paper (not the
    skeleton) is the §2 related-work prose and the §6.7 real-data column, both
    folded into actions 7 below.
-7. Real MarineCadastre region ingest and re-run (Phase 1) — **baselines
-   done** (`run_milestone.py --real-csv`, `AIS_2022_01_01` mid-Atlantic; real
-   result recorded above). **Now the front-runner:** the learned arm on the
-   same real data — the held-out Transformer, the robustness sweeps, the
-   representation × supervision ablation, and latency-at-subtle-severities
-   (needs the `[learned]` extra / torch). The synthetic story put the subtle-
-   attack recovery on the *supervision* axis, so whether that survives real
-   sensor noise is the open question this closes. A second day / a busier bbox
-   would also firm up the single-day first pass.
+7. Real MarineCadastre region ingest and re-run (Phase 1) — **baselines and the
+   default-severity representation × supervision ablation done** (all three
+   runners now take `--real-csv` via `load_raw_fleet`; `AIS_2022_01_01`
+   mid-Atlantic, real result recorded above). It closed the central open
+   question: supervision's subtle-attack recovery **does** survive real sensor
+   noise, and the learned encoder additionally earns a real edge on
+   `gradual_drift` under jitter. **Now the front-runner:** the *subtle-severity*
+   arm on the same real data — the held-out robustness sweeps
+   (`run_milestone.py --real-csv --transformer --robustness`), the ablation
+   sweeps (`run_ablation.py --real-csv --sweeps --hybrid`), and
+   latency-at-subtle-severities (`run_latency.py --real-csv --transformer`), all
+   now runnable. The default table saturates the gross attacks, so the sweeps
+   are where the real detection knees land. A second day / a busier bbox would
+   also firm up the single-day first pass.
 8. **Stretch:** temporal GNN over co-located vessels (Phase 4). Needs the
    `gnn` extra and probably the PostGIS neighbour queries from Phase 1.
