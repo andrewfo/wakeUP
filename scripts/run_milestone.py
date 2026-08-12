@@ -28,12 +28,10 @@ from wakeUp.features import build_feature_matrix
 from wakeUp.models import KinematicRuleDetector, IsolationForestDetector
 from wakeUp.eval import (
     plot_pr_curves,
-    plot_robustness_curves,
     plot_score_hist,
     plot_window_example,
 )
 from wakeUp.eval.metrics import per_attack_metrics, dominant_attack_type, evaluate_scores
-from wakeUp.eval.robustness import default_detectors, run_robustness_sweeps
 
 
 def main() -> None:
@@ -46,20 +44,10 @@ def main() -> None:
         help="restrict to one attack type (defensible slice); default = all five",
     )
     ap.add_argument(
-        "--lstm",
-        action="store_true",
-        help="also fit the LSTM autoencoder (requires the [learned] extra)",
-    )
-    ap.add_argument(
         "--transformer",
         action="store_true",
         help="also fit the Transformer, supervised on held-out vessels "
         "(requires the [learned] extra)",
-    )
-    ap.add_argument(
-        "--robustness",
-        action="store_true",
-        help="also run the attack-subtlety sweeps (slower: rebuilds the dataset per severity)",
     )
     ap.add_argument(
         "--real-csv",
@@ -124,14 +112,6 @@ def main() -> None:
         "KinematicRule": rule.score(feat_df),
         "IsolationForest": iforest.score(feat_df),
     }
-    if args.lstm:
-        # Sequence model: consumes the per-point frame. Both it and the feature
-        # matrix group by sorted window_id, so scores align with `labels`.
-        from wakeUp.models import LSTMAutoencoderDetector
-
-        print("      + LSTM autoencoder (torch) ...")
-        ae = LSTMAutoencoderDetector(cfg.model).fit(attacked)
-        scores["LSTM-AE"] = ae.score(attacked)
 
     print("[6/6] metrics + figures ...")
     results = {}
@@ -200,30 +180,6 @@ def main() -> None:
             print(f"\n=== {name} (held-out vessels) ===")
             print(per_atk.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
         (proc_dir / "results.json").write_text(json.dumps(results, indent=2))
-
-    if args.robustness:
-        print("\n[+] robustness sweeps over attack subtlety ...")
-        # With --transformer the whole sweep switches to the held-out protocol
-        # so the supervised column is comparable with the unsupervised ones.
-        sweep = run_robustness_sweeps(
-            windows,
-            attack_cfg=cfg.attack,
-            detectors=default_detectors(
-                cfg.model,
-                include_lstm=args.lstm,
-                include_transformer=args.transformer,
-            ),
-            holdout=args.transformer,
-        )
-        sweep.to_csv(proc_dir / "robustness.csv", index=False)
-        plot_robustness_curves(sweep, fig_dir / "robustness_curves.png")
-        for param, g in sweep.groupby("param", sort=False):
-            print(f"\n=== {g['attack_type'].iloc[0]} ({param}) ===")
-            print(
-                g.pivot(index="value", columns="detector", values="pr_auc").to_string(
-                    float_format=lambda v: f"{v:.3f}"
-                )
-            )
 
     print(f"\nDone. Results -> {proc_dir/'results.json'}  Figures -> {fig_dir}/")
 

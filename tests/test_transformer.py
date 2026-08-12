@@ -100,17 +100,3 @@ def test_training_loss_decreases(attacked):
 def test_score_before_fit_raises(attacked):
     with pytest.raises(RuntimeError):
         TransformerDetector(FAST).score(attacked)
-
-
-def test_works_in_robustness_harness(windows):
-    """Unsupervised by default, so the sweep harness drives it unchanged."""
-    from wakeUp.attacks import AttackType
-    from wakeUp.eval.robustness import sweep_attack_severity
-
-    df = sweep_attack_severity(
-        windows, AttackType.POSITION_JUMP, values=[8.0],
-        attack_cfg=AttackConfig(),
-        detectors={"Transformer": lambda: TransformerDetector(FAST)},
-    )
-    assert len(df) == 1
-    assert df["pr_auc"].notna().all()

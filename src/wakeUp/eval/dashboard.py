@@ -5,20 +5,16 @@ One command renders the whole story into a single file that opens from
 offline-reproducibility contract as the rest of the pipeline. All data is
 embedded as JSON; all rendering is inline SVG built by vanilla JS.
 
-Four panels:
+Two panels:
 
 * **Tracks** — every vessel's clean resampled track with the injected spoof
   segments overlaid in attack-family colours; click a vessel to focus it.
 * **Detectors** — held-out score distributions per detector, coloured by
   attack family, next to the per-attack PR-AUC table.
-* **Severity sweeps** — the degradation curves (PR-AUC vs subtlety knob,
-  log-x) from ``ablation_sweeps.csv`` / ``robustness.csv`` when present.
-* **Latency** — detection rate and median points-from-onset per detector and
-  family from ``latency.csv`` when present.
 
-The module is torch-free: it consumes prepared frames and artifact CSVs, so
-the dashboard builds on the core install. ``scripts/run_dashboard.py``
-orchestrates data generation, held-out scoring, and rendering.
+The module is torch-free: it consumes prepared frames, so the dashboard builds
+on the core install. ``scripts/run_dashboard.py`` orchestrates data generation,
+held-out scoring, and rendering.
 """
 
 from __future__ import annotations
@@ -49,7 +45,6 @@ DETECTOR_COLORS = {
     "ReconTransformer": "#ffb020",
     "Transformer": "#ff6b8a",
     "Hybrid": "#4dd0e1",
-    "LSTM-AE": "#c084fc",
 }
 
 
@@ -124,56 +119,11 @@ def _score_payload(
     return strips, table
 
 
-def _sweep_payload(artifacts_dir: Path) -> list[dict]:
-    """Degradation curves from the richest sweep artifact available."""
-    for fname in ("ablation_sweeps.csv", "robustness.csv"):
-        path = artifacts_dir / fname
-        if not path.exists():
-            continue
-        df = pd.read_csv(path)
-        out = []
-        for param, g in df.groupby("param", sort=False):
-            series = [
-                {
-                    "detector": det,
-                    "points": dg.sort_values("value")[["value", "pr_auc"]]
-                    .round(4)
-                    .to_numpy()
-                    .tolist(),
-                }
-                for det, dg in g.groupby("detector", sort=True)
-            ]
-            out.append(
-                {
-                    "param": param,
-                    "attack": g["attack_type"].iloc[0],
-                    "source": fname,
-                    "series": series,
-                }
-            )
-        return out
-    return []
-
-
-def _latency_payload(artifacts_dir: Path) -> list[dict]:
-    path = artifacts_dir / "latency.csv"
-    if not path.exists():
-        return []
-    from wakeUp.eval.latency import summarize_latency
-
-    summary = summarize_latency(pd.read_csv(path))
-    summary = summary.replace({np.nan: None}).round(
-        {"detection_rate": 3, "median_latency_points": 1, "median_latency_s": 0}
-    )
-    return summary.to_dict(orient="records")
-
-
 def build_payload(
     clean_windows: pd.DataFrame,
     attacked: pd.DataFrame,
     score_frame: pd.DataFrame,
     scores_by_detector: dict[str, np.ndarray],
-    artifacts_dir: Path,
     meta: dict | None = None,
 ) -> dict:
     """Assemble the embedded-JSON payload for the dashboard.
@@ -204,8 +154,6 @@ def build_payload(
         "tracks": _track_payload(clean_windows, attacked),
         "strips": strips,
         "prtable": table,
-        "sweeps": _sweep_payload(artifacts_dir),
-        "latency": _latency_payload(artifacts_dir),
     }
 
 
@@ -293,7 +241,6 @@ _TEMPLATE = r"""<!DOCTYPE html>
 </header>
 <nav>
   <a href="#tracks">Tracks</a><a href="#detectors">Detectors</a>
-  <a href="#sweeps">Severity sweeps</a><a href="#latency">Latency</a>
 </nav>
 <main>
   <section id="tracks">
@@ -316,21 +263,6 @@ _TEMPLATE = r"""<!DOCTYPE html>
       <div id="strips"></div>
       <div id="pr-table"></div>
     </div>
-  </section>
-  <section id="sweeps">
-    <h2>Severity sweeps — where each detector breaks</h2>
-    <p class="sub">Held-out PR-AUC as each attack's subtlety knob sweeps three decades
-       (log&nbsp;x, subtle&nbsp;→&nbsp;gross). The knee of each curve is the detector's
-       real operating limit; headline tables sit in the saturated far right.</p>
-    <div class="legend" id="sweep-legend"></div>
-    <div class="cols3" id="sweep-plots"></div>
-  </section>
-  <section id="latency">
-    <h2>Detection latency — points from onset to first alarm</h2>
-    <p class="sub">Held-out windows replayed as streams at a 5% clean-window
-       false-positive budget. Bars: detection rate. Label: median points from attack
-       onset to the first alarm (×&nbsp;cadence&nbsp;=&nbsp;seconds).</p>
-    <div id="latency-plot"></div>
   </section>
 </main>
 <div id="tooltip"></div>
@@ -464,93 +396,6 @@ drawVesselList(); drawMap();
       `<td class="${v === best ? "hi" : ""}">${isNaN(v) ? "—" : v.toFixed(2)}</td>`).join("") + "</tr>";
   }
   $("#pr-table").innerHTML = html + "</table>";
-}
-
-/* ---------- severity sweeps ---------- */
-{
-  const holder = $("#sweep-plots");
-  if (!D.sweeps.length) holder.innerHTML = `<p class="muted">Run
-    <code>scripts/run_ablation.py --sweeps</code> or <code>--robustness</code> to
-    populate the degradation curves.</p>`;
-  const dets = [...new Set(D.sweeps.flatMap(s => s.series.map(x => x.detector)))];
-  legend($("#sweep-legend"), dets.map(d => [d, D.detector_colors[d] || "#fff"]));
-  const W = 380, H = 260, m = { l: 40, r: 12, t: 26, b: 34 };
-  for (const sweep of D.sweeps) {
-    const vals = sweep.series.flatMap(s => s.points.map(p => p[0]));
-    const x0 = Math.log10(Math.min(...vals)), x1 = Math.log10(Math.max(...vals));
-    const X = (v) => m.l + (Math.log10(v) - x0) / (x1 - x0) * (W - m.l - m.r);
-    const Y = (v) => m.t + (1 - v) * (H - m.t - m.b);
-    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%" });
-    svg.appendChild(el("rect", { width: W, height: H, rx: 10, class: "plot-bg" }));
-    const title = el("text", { x: m.l, y: 16, fill: "#dce6f5", "font-size": "12" });
-    title.textContent = `${fmtAtk(sweep.attack)} — ${sweep.param}`;
-    svg.appendChild(title);
-    for (const gy of [0, .25, .5, .75, 1]) {
-      svg.appendChild(el("line", { x1: m.l, x2: W - m.r, y1: Y(gy), y2: Y(gy),
-        stroke: "#1a2740" }));
-      const t = el("text", { x: m.l - 6, y: Y(gy) + 3, "text-anchor": "end",
-        fill: "#8b9bb4", "font-size": "10" });
-      t.textContent = gy.toFixed(2); svg.appendChild(t);
-    }
-    for (const s of sweep.series) {
-      const col = D.detector_colors[s.detector] || "#fff";
-      const d = s.points.map((p, i) => (i ? "L" : "M") + X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1)).join("");
-      svg.appendChild(el("path", { d, fill: "none", stroke: col, "stroke-width": 1.8 }));
-      for (const [v, y] of s.points) {
-        const c = el("circle", { cx: X(v), cy: Y(y), r: 2.6, fill: col });
-        c.addEventListener("mousemove", ev => showTip(ev,
-          `${s.detector}<br>${sweep.param} = ${v}<br>PR-AUC ${y.toFixed(2)}`));
-        c.addEventListener("mouseleave", hideTip);
-        svg.appendChild(c);
-      }
-    }
-    const ticks = sweep.series[0].points.map(p => p[0]);
-    for (const v of ticks) {
-      const t = el("text", { x: X(v), y: H - m.b + 16, "text-anchor": "middle",
-        fill: "#8b9bb4", "font-size": "9.5" });
-      t.textContent = v < 1 ? v : v.toFixed(v % 1 ? 2 : 0); svg.appendChild(t);
-    }
-    holder.appendChild(svg);
-  }
-}
-
-/* ---------- latency ---------- */
-{
-  const holder = $("#latency-plot");
-  if (!D.latency.length) {
-    holder.innerHTML = `<p class="muted">Run <code>scripts/run_latency.py</code> to populate.</p>`;
-  } else {
-    const dets = [...new Set(D.latency.map(r => r.detector))];
-    const atks = [...new Set(D.latency.map(r => r.attack_type))];
-    const W = 1100, BAR = 22, GAP = 6, GROUP = atks.length * (BAR + GAP) + 26;
-    const H = dets.length * GROUP + 10;
-    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%" });
-    dets.forEach((det, di) => {
-      const y0 = di * GROUP;
-      const label = el("text", { x: 0, y: y0 + 14, fill: "#dce6f5", "font-size": "12.5",
-        "font-family": "var(--mono)" });
-      label.textContent = det; svg.appendChild(label);
-      atks.forEach((atk, ai) => {
-        const r = D.latency.find(r => r.detector === det && r.attack_type === atk);
-        if (!r) return;
-        const y = y0 + 22 + ai * (BAR + GAP);
-        const w = 180 + r.detection_rate * (W - 420);
-        svg.appendChild(el("rect", { x: 170, y, width: w - 170, height: BAR, rx: 5,
-          fill: D.attack_colors[atk] || "#fff", "fill-opacity": .78 }));
-        const name = el("text", { x: 164, y: y + BAR - 7, "text-anchor": "end",
-          fill: "#8b9bb4", "font-size": "11", "font-family": "var(--mono)" });
-        name.textContent = fmtAtk(atk); svg.appendChild(name);
-        const lab = el("text", { x: w + 8, y: y + BAR - 7, fill: "#dce6f5",
-          "font-size": "11", "font-family": "var(--mono)" });
-        const lp = r.median_latency_points;
-        lab.textContent = `${(r.detection_rate * 100).toFixed(0)}% detected · ` +
-          (lp === null ? "no alarms" : `median ${lp} pt${lp === 1 ? "" : "s"}` +
-           (r.median_latency_s !== null ? ` (${r.median_latency_s}s)` : ""));
-        svg.appendChild(lab);
-      });
-    });
-    holder.appendChild(svg);
-  }
 }
 </script>
 </body>
