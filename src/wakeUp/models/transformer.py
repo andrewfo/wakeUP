@@ -162,8 +162,8 @@ class TransformerDetector:
 
         ``supervised=False`` (default) trains reconstruction only, so the
         detector stays unsupervised and drop-in comparable with the other
-        baselines — including inside the robustness harness, which calls
-        ``fit(payload)`` with no labels. ``supervised=True`` adds the
+        baselines — the held-out ablation harness fits the unsupervised cells
+        by calling ``fit(payload)`` with no labels. ``supervised=True`` adds the
         classification loss; score it on held-out vessels.
         """
         X = self._to_tensor(data, fit_stats=True)

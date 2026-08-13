@@ -1,19 +1,15 @@
 """Dashboard builder (Phase 6).
 
-Renders the whole benchmark into one self-contained HTML file — vessel tracks
-with the injected spoofs, held-out detector scores, the severity-sweep
-degradation curves, and detection latency — with zero runtime dependencies:
-open ``figures/dashboard.html`` straight from the filesystem.
+Renders the benchmark into one self-contained HTML file — vessel tracks with
+the injected spoofs and held-out detector scores — with zero runtime
+dependencies: open ``figures/dashboard.html`` straight from the filesystem.
 
 Run:
     PYTHONPATH=src python scripts/run_dashboard.py                # rule + iforest + logistic
     PYTHONPATH=src python scripts/run_dashboard.py --transformer  # + Transformer ([learned])
 
-The sweep and latency panels read ``data/processed/{ablation_sweeps,
-robustness,latency}.csv`` when present (run the ablation / robustness /
-latency scripts first to populate them); the track and score panels are
-computed fresh here, held-out by vessel, so the page always reflects the
-current config and seed.
+The track and score panels are computed fresh here, held-out by vessel, so the
+page always reflects the current config and seed.
 """
 
 from __future__ import annotations
@@ -87,7 +83,6 @@ def main() -> None:
         attacked=attacked,
         score_frame=score_frame,
         scores_by_detector=scores,
-        artifacts_dir=REPO_ROOT / cfg.paths["processed"],
         meta={"seed": cfg.data.seed},
     )
     path = write_dashboard(payload, out)

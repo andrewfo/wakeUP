@@ -8,7 +8,6 @@ __all__ = [
     "KinematicRuleDetector",
     "IsolationForestDetector",
     "LogisticFeatureDetector",
-    "LSTMAutoencoderDetector",
     "TransformerDetector",
     "ReconTransformerDetector",
     "HybridDetector",
@@ -22,10 +21,6 @@ def __getattr__(name):
     when the optional ``learned`` extra is not installed; asking for the
     detector by name raises the actionable ImportError from its module.
     """
-    if name == "LSTMAutoencoderDetector":
-        from wakeUp.models.sequence_ae import LSTMAutoencoderDetector
-
-        return LSTMAutoencoderDetector
     if name == "TransformerDetector":
         from wakeUp.models.transformer import TransformerDetector
 

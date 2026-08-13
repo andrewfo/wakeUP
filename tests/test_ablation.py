@@ -18,7 +18,6 @@ from wakeUp.attacks import AttackType, build_attacked_dataset  # noqa: E402
 from wakeUp.config import AttackConfig, ModelConfig  # noqa: E402
 from wakeUp.eval.ablation import (  # noqa: E402
     ablation_cells,
-    run_ablation_sweeps,
     run_ablation_table,
 )
 from wakeUp.eval.splits import window_labels  # noqa: E402
@@ -159,13 +158,6 @@ def test_ablation_cells_axes():
     assert axes["Transformer"] == ("learned", "supervised")
 
 
-def test_ablation_cells_lstm_optin():
-    cells = ablation_cells(FAST, include_lstm=True)
-    assert "LSTM-AE" in cells
-    rep, sup, _ = cells["LSTM-AE"]
-    assert (rep, sup) == ("learned", "unsupervised")
-
-
 def test_ablation_cells_hybrid_optin():
     cells = ablation_cells(FAST, include_hybrid=True)
     assert "Hybrid" in cells
@@ -199,20 +191,3 @@ def test_ablation_table_is_held_out(windows):
     )
     n_scored = table[table["attack_type"] == "ALL"]["n"].iloc[0]
     assert n_scored < windows["window_id"].nunique()
-
-
-def test_ablation_sweeps_carry_axes(windows):
-    sweep = run_ablation_sweeps(
-        windows,
-        attack_cfg=AttackConfig(seed=7, jump_km=8.0, drift_total_km=3.0,
-                                speed_multiplier=6.0),
-        model_cfg=FAST,
-        cells={k: v for k, v in ablation_cells(FAST).items()
-               if k in ("IForest", "Logistic")},  # fast subset
-        test_frac=0.4,
-    )
-    assert {"representation", "supervision"}.issubset(sweep.columns)
-    assert set(sweep["detector"]) == {"IForest", "Logistic"}
-    # supervised Logistic gets the "supervised" tag everywhere it appears.
-    assert set(sweep[sweep["detector"] == "Logistic"]["supervision"]) == {"supervised"}
-    assert sweep["pr_auc"].notna().all()

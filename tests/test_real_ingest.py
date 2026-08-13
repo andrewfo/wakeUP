@@ -1,8 +1,8 @@
 """Real-AIS ingest helper tests (Phase 1, learned-arm-on-real-data prerequisite).
 
 Only ``run_milestone.py`` used to know how to load a real MarineCadastre CSV and
-force the settings it needs; the ablation and latency runners could not touch
-real data. That loading logic now lives in one library helper
+force the settings it needs; the ablation runner could not touch real data.
+That loading logic now lives in one library helper
 (:func:`load_raw_fleet`) so every runner offers ``--real-csv`` through the same
 call. These pin the two things that helper must get right: the forced real-AIS
 settings (crop + gap split, respecting an explicit override) and the synthetic
